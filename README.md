@@ -28,7 +28,7 @@ cp -r SKILL.md LICENSE scripts docs ~/.claude/skills/babysit-pr/
 
 For one project instead of your whole account, use `.claude/skills/babysit-pr/`
 inside the repo. `scripts/pr-wait` needs Python 3.10+ and an authenticated
-`gh`.
+`gh` 2.50 or newer (older versions have no `gh pr checks --json`).
 
 Then open `SKILL.md` and fill in "Configure once": which workflows count as CI,
 which bots review and push, how your team marks a red main, and which checks

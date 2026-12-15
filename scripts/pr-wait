@@ -10,23 +10,24 @@ monitor (Claude Code's Monitor tool) wakes the agent once per real event.
 Progress and errors that do not end the run go to stderr.
 
 --until
-  green       required checks passed on the current head. When the base branch
-              has no required checks, the jobs of each --ci-workflow gate (a
-              check named "<workflow> / <job>" counts too). With neither,
-              every check gates.
+  green       every required check and every job of each --ci-workflow passed
+              on the current head (a check named "<workflow> / <job>" counts
+              too). A required check that has not appeared is pending, and so
+              is a --ci-workflow gate with no jobs yet. With neither, every
+              check gates.
   ready      green, Greptile or Macroscope reviewed the current head, and no
               review thread is unresolved (default)
   any-change  stop after the first poll that prints an event
 
 Exit codes
   0  the --until condition is met, or the PR merged
-  1  the condition cannot be met without action: a required check failed, the
+  1  the condition cannot be met without action: a gating check failed, the
      branch conflicts with its base, the PR closed, `ready` is blocked by
      unresolved threads or a BEHIND branch, or GitHub stayed unreachable
   2  bad arguments, unknown PR, or another pr-wait already watches this PR
 
 Events
-  - a required check failed (name and link)
+  - a gating check failed (name and link)
   - all checks finished on the head (one summary line)
   - a new comment, review, thread, or thread reply from someone other than the
     PR author or the gh user
@@ -355,9 +356,8 @@ class Watcher:
         base = pr["baseRefName"]
         if self.required is None:
             self.required = required_checks(self.repo, base)
-            fallback = f"jobs of {', '.join(self.ci_workflows)}" if self.ci_workflows else "every check"
-            gate = ", ".join(sorted(self.required)) or f"none set, so {fallback} gates"
-            log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gate}")
+            gates = sorted(self.required) + [f"jobs of {w}" for w in self.ci_workflows]
+            log(f"watching {self.repo}#{self.pr} until {self.until}; gating on: {', '.join(gates) or 'every check'}")
         checks = self.fetch_checks()
         head = pr["headRefOid"]
         short = head[:7]
@@ -367,15 +367,15 @@ class Watcher:
         threads = pr["reviewThreads"]["nodes"]
         self.events = 0
 
-        # Required checks. With none configured, the --ci-workflow jobs gate, so
-        # bots that report through checks (triage, review agents) do not.
-        # With neither, every check gates.
+        # Required checks and --ci-workflow jobs both gate, so a red CI job blocks
+        # green even when the base requires only some other check. Required names
+        # count before they appear. With neither, every check gates.
         prefixes = tuple(f"{w} / " for w in self.ci_workflows)
-        gate = self.required or {
+        ci_gate = {
             name for name, c in checks.items()
-            if not self.ci_workflows or c.get("workflow") in self.ci_workflows or name.startswith(prefixes)
+            if c.get("workflow") in self.ci_workflows or name.startswith(prefixes)
         }
-        label = "required check" if self.required else "check"
+        gate = self.required | ci_gate if self.required or self.ci_workflows else set(checks)
 
         def bucket(name: str) -> str:
             return checks[name]["bucket"] if name in checks else "pending"
@@ -384,10 +384,11 @@ class Watcher:
         for name in sorted(gate):
             if bucket(name) in FAILED:
                 link = checks[name]["link"]
-                fail_lines.append(f"{label} failed: {name} {link}")
+                fail_lines.append(f"gating check failed: {name} {link}")
                 self.emit(f"fail:{head}:{name}:{link}", fail_lines[-1])
         watched = {name: c for name, c in checks.items() if bot_name(name) not in ADVISORY_BOTS}
-        gate_done = bool(gate) and all(bucket(n) != "pending" for n in gate)
+        ci_seen = bool(ci_gate) or not self.ci_workflows
+        gate_done = bool(gate) and ci_seen and all(bucket(n) != "pending" for n in gate)
         all_done = gate_done and all(c["bucket"] != "pending" for c in watched.values())
         # Checks appear a few seconds after a push. Two identical polls in a row
         # guard against calling a half-registered set of checks finished.
@@ -555,7 +556,7 @@ def main() -> None:
     parser.add_argument("--interval", type=int, default=20, help="seconds between polls (default 20, min 5)")
     parser.add_argument(
         "--ci-workflow", action="append", default=[],
-        help="workflow whose jobs gate green when the base has no required checks (repeatable)",
+        help="workflow whose jobs gate green, next to the required checks (repeatable)",
     )
     args = parser.parse_args()
     repo, pr = parse_target(args.pr, args.repo)
