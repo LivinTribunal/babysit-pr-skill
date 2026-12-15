@@ -20,8 +20,8 @@ someone merges it.
 
 Fill these in for your repo and delete the ones you do not use:
 
-- **CI workflows**: the workflows whose jobs decide "green" when the base
-  branch has no required checks, for example `CI`. Checks from bots that report
+- **CI workflows**: the workflows whose jobs decide "green", next to the base
+  branch's required checks, for example `CI`. Checks from bots that report
   through the checks API (triage gates, review agents) usually should not gate.
 - **Review agents**: bots that review the PR and may push commits to it, and
   the labels they set while queued or running.
@@ -45,8 +45,9 @@ touches, the branch went BEHIND or DIRTY, the PR merged or closed. It exits 0
 when the `--until` condition holds or the PR merged, 1 when it needs you, and 2
 on bad input.
 
-- `--until green` gates on the required checks. With none configured it gates
-  on the jobs of each `--ci-workflow`, and with neither on every check.
+- `--until green` gates on the required checks and the jobs of each
+  `--ci-workflow` together, so a red CI job is never green because the base
+  branch requires only some other check. With neither it gates on every check.
 - `--until ready` also waits for Greptile or Macroscope to review the head and
   for every review thread to be resolved. Use it only if you run one of them.
 - In Claude Code, run it with the Monitor tool (`timeout_ms: 3600000`). Start
